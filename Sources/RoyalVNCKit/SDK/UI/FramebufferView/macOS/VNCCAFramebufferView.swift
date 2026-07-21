@@ -19,6 +19,11 @@ public final class VNCCAFramebufferView: NSView, VNCFramebufferView {
     @objc
     public private(set) weak var delegate: VNCConnectionDelegate?
 
+    /// Optional delegate that can intercept mouse and keyboard events before
+    /// VNCCAFramebufferView processes them (e.g. for button-emulation logic).
+    @objc
+    public weak var inputEventDelegate: VNCInputEventDelegate?
+
     @objc
 	public let settings: VNCConnection.Settings
 
@@ -281,26 +286,71 @@ public final class VNCCAFramebufferView: NSView, VNCFramebufferView {
 		}
 	}
 
-	public override func mouseMoved(with event: NSEvent) { handleMouseMoved(with: event) }
+	public override func mouseMoved(with event: NSEvent) {
+		if inputEventDelegate?.vncView(self, mouseMoved: event) == true { return }
+		handleMouseMoved(with: event)
+	}
 
-	public override func mouseDown(with event: NSEvent) { handleMouseDown(with: event) }
-	public override func mouseDragged(with event: NSEvent) { handleMouseDragged(with: event) }
-	public override func mouseUp(with event: NSEvent) { handleMouseUp(with: event) }
+	public override func mouseDown(with event: NSEvent) {
+		if inputEventDelegate?.vncView(self, mouseDown: event) == true { return }
+		handleMouseDown(with: event)
+	}
+	public override func mouseDragged(with event: NSEvent) {
+		if inputEventDelegate?.vncView(self, mouseDragged: event) == true { return }
+		handleMouseDragged(with: event)
+	}
+	public override func mouseUp(with event: NSEvent) {
+		if inputEventDelegate?.vncView(self, mouseUp: event) == true { return }
+		handleMouseUp(with: event)
+	}
 
-	public override func rightMouseDown(with event: NSEvent) { handleRightMouseDown(with: event) }
-	public override func rightMouseDragged(with event: NSEvent) { handleRightMouseDragged(with: event) }
-	public override func rightMouseUp(with event: NSEvent) { handleRightMouseUp(with: event) }
+	public override func rightMouseDown(with event: NSEvent) {
+		if inputEventDelegate?.vncView(self, rightMouseDown: event) == true { return }
+		handleRightMouseDown(with: event)
+	}
+	public override func rightMouseDragged(with event: NSEvent) {
+		if inputEventDelegate?.vncView(self, rightMouseDragged: event) == true { return }
+		handleRightMouseDragged(with: event)
+	}
+	public override func rightMouseUp(with event: NSEvent) {
+		if inputEventDelegate?.vncView(self, rightMouseUp: event) == true { return }
+		handleRightMouseUp(with: event)
+	}
 
-	public override func otherMouseDown(with event: NSEvent) { handleOtherMouseDown(with: event) }
-	public override func otherMouseUp(with event: NSEvent) { handleOtherMouseUp(with: event) }
-	public override func otherMouseDragged(with event: NSEvent) { handleOtherMouseDragged(with: event) }
+	public override func otherMouseDown(with event: NSEvent) {
+		if inputEventDelegate?.vncView(self, otherMouseDown: event) == true { return }
+		handleOtherMouseDown(with: event)
+	}
+	public override func otherMouseUp(with event: NSEvent) {
+		if inputEventDelegate?.vncView(self, otherMouseUp: event) == true { return }
+		handleOtherMouseUp(with: event)
+	}
+	public override func otherMouseDragged(with event: NSEvent) {
+		if inputEventDelegate?.vncView(self, otherMouseDragged: event) == true { return }
+		handleOtherMouseDragged(with: event)
+	}
 
-	public override func scrollWheel(with event: NSEvent) { handleScrollWheel(with: event) }
+	public override func scrollWheel(with event: NSEvent) {
+		if inputEventDelegate?.vncView(self, scrollWheel: event) == true { return }
+		handleScrollWheel(with: event)
+	}
 
-	public override func keyDown(with event: NSEvent) { handleKeyDown(with: event) }
-	public override func keyUp(with event: NSEvent) { handleKeyUp(with: event) }
-	public override func flagsChanged(with event: NSEvent) { handleFlagsChanged(with: event) }
-	public override func performKeyEquivalent(with event: NSEvent) -> Bool { return handlePerformKeyEquivalent(with: event) }
+	public override func keyDown(with event: NSEvent) {
+		if inputEventDelegate?.vncView(self, keyDown: event) == true { return }
+		handleKeyDown(with: event)
+	}
+	public override func keyUp(with event: NSEvent) {
+		if inputEventDelegate?.vncView(self, keyUp: event) == true { return }
+		handleKeyUp(with: event)
+	}
+	public override func flagsChanged(with event: NSEvent) {
+		if inputEventDelegate?.vncView(self, flagsChanged: event) == true { return }
+		handleFlagsChanged(with: event)
+	}
+	public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+		if inputEventDelegate?.vncView(self, keyDown: event) == true { return true }
+		return handlePerformKeyEquivalent(with: event)
+	}
 }
 
 // MARK: - Positions
