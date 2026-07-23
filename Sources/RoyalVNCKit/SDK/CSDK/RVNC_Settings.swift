@@ -57,18 +57,17 @@ extension VNCConnection.Settings {
 }
 
 @_cdecl("rvnc_settings_create")
-@_spi(RoyalVNCKitC)
-@available(*, unavailable)
-public func rvnc_settings_create(_ isDebugLoggingEnabled: Bool,
-                                 _ hostname: UnsafePointer<CChar>,
-                                 _ port: UInt16,
-                                 _ isShared: Bool,
-                                 _ isScalingEnabled: Bool,
-                                 _ useDisplayLink: Bool,
-                                 _ inputMode: RVNC_INPUTMODE,
-                                 _ isClipboardRedirectionEnabled: Bool,
-                                 _ colorDepth: RVNC_COLORDEPTH,
-                                 _ frameEncodings: rvnc_frame_encodings_t?) -> rvnc_settings_t {
+func rvnc_settings_create(_ isDebugLoggingEnabled: Bool,
+                          _ hostname: UnsafePointer<CChar>,
+                          _ port: UInt16,
+                          _ isShared: Bool,
+                          _ isScalingEnabled: Bool,
+                          _ useDisplayLink: Bool,
+                          _ inputMode: RVNC_INPUTMODE,
+                          _ isClipboardRedirectionEnabled: Bool,
+                          _ colorDepth: RVNC_COLORDEPTH,
+                          _ frameEncodings: rvnc_frame_encodings_t?) -> rvnc_settings_t {
+
     let hostnameStr = String(cString: hostname)
 
     let inputModeSwift = inputMode.swiftInputMode

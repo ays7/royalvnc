@@ -100,6 +100,30 @@ public final class VNCCAFramebufferView: NSView, VNCFramebufferView {
     @objc
 	public var lastModifierFlags: NSEvent.ModifierFlags = [ ]
 
+    private var serverCursor: NSCursor?
+    private var emulationCursor: NSCursor?
+
+    @objc
+    public func setCursorTo(_ name: String?) {
+        if let name = name, !name.isEmpty {
+            guard let plistPath = Bundle.main.path(forResource: "cursors", ofType: "plist"),
+                  let plistDict = NSDictionary(contentsOfFile: plistPath),
+                  let cursorDict = plistDict[name] as? [String: Any],
+                  let imageName = cursorDict["localPath"] as? String,
+                  let x = cursorDict["hotspotX"] as? Int,
+                  let y = cursorDict["hotspotY"] as? Int else {
+                return
+            }
+            guard let image = NSImage(named: imageName) else { return }
+            let customCursor = NSCursor(image: image, hotSpot: NSPoint(x: x, y: y))
+            self.emulationCursor = customCursor
+            self.currentCursor = customCursor
+        } else {
+            self.emulationCursor = nil
+            self.currentCursor = self.serverCursor ?? VNCCursor.empty.nsCursor
+        }
+    }
+
 	public override var canBecomeKeyView: Bool { true }
 	public override var acceptsFirstResponder: Bool { true }
 
@@ -116,6 +140,7 @@ public final class VNCCAFramebufferView: NSView, VNCFramebufferView {
 
     private var isMetalEnabled = false
     private var isMetalActive = false
+    private var isRenderPending = false
     private let pixelFormat = MTLPixelFormat.bgra8Unorm
     
     private var metalDevice: MTLDevice?
@@ -142,18 +167,18 @@ public final class VNCCAFramebufferView: NSView, VNCFramebufferView {
 
         connection.delegate = self
         
-		wantsLayer = true
+        let mainLayer = CALayer()
+        mainLayer.contentsScale = 1.0
+        mainLayer.drawsAsynchronously = true
+        mainLayer.isOpaque = true
+        mainLayer.masksToBounds = false
+        mainLayer.allowsEdgeAntialiasing = false
+        mainLayer.backgroundColor = .clear
 
-		guard let layer else {
-			fatalError("Framebuffer view failed to get layer")
-		}
-
-        // Set some properties that might(!) boost performance a bit
-        layer.drawsAsynchronously = true
-        layer.isOpaque = true
-        layer.masksToBounds = false
-        layer.allowsEdgeAntialiasing = false
-        layer.backgroundColor = .clear
+        self.layer = mainLayer
+        wantsLayer = true
+        
+        let layer = mainLayer
 
         if Self.enableMetalRendering,
            let device = MTLCreateSystemDefaultDevice(),
@@ -254,6 +279,79 @@ public final class VNCCAFramebufferView: NSView, VNCFramebufferView {
 		self.addTrackingArea(newTrackingArea)
 	}
 
+    public override func draw(_ dirtyRect: NSRect) {
+        guard !isMetalActive,
+              let framebuffer = self.framebuffer else {
+            return
+        }
+        
+        framebuffer.lockSurfaceReadOnly()
+        defer { framebuffer.unlockSurfaceReadOnly() }
+        
+        let width = Int(framebufferSize.width)
+        let height = Int(framebufferSize.height)
+        guard width > 0, height > 0 else {
+            return
+        }
+        
+        let bytesPerPixel = framebuffer.destinationProperties.bytesPerPixel
+        let bytesPerRow = framebuffer.destinationProperties.bytesPerRow
+        let surfaceByteCount = width * height * bytesPerPixel
+        
+        let releaseProvider: CGDataProviderReleaseDataCallback = { _, _, _ in }
+        guard let provider = CGDataProvider(dataInfo: nil,
+                                            data: framebuffer.surfaceAddress,
+                                            size: surfaceByteCount,
+                                            releaseData: releaseProvider) else {
+            return
+        }
+        
+        let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        
+        guard let fullImage = CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: bitmapInfo,
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        ) else {
+            return
+        }
+        
+        let vncDirty = self.vncRect(from: dirtyRect)
+        guard vncDirty.width > 0, vncDirty.height > 0 else {
+            return
+        }
+        
+        guard let croppedImage = fullImage.cropping(to: vncDirty) else {
+            return
+        }
+        
+        let destRect = self.viewRect(x: UInt16(vncDirty.origin.x),
+                                     y: UInt16(vncDirty.origin.y),
+                                     width: UInt16(vncDirty.size.width),
+                                     height: UInt16(vncDirty.size.height))
+        
+        guard let context = NSGraphicsContext.current?.cgContext else {
+            return
+        }
+        
+        context.saveGState()
+        defer { context.restoreGState() }
+        
+        context.translateBy(x: 0, y: destRect.origin.y + destRect.size.height)
+        context.scaleBy(x: 1.0, y: -1.0)
+        
+        let drawingRect = CGRect(x: destRect.origin.x, y: 0, width: destRect.size.width, height: destRect.size.height)
+        context.draw(croppedImage, in: drawingRect)
+    }
+
 	@discardableResult
 	public override func becomeFirstResponder() -> Bool {
         if window?.isKeyWindow ?? false {
@@ -284,6 +382,11 @@ public final class VNCCAFramebufferView: NSView, VNCFramebufferView {
 
 			frameSizeDidChange(newValue.size)
 		}
+	}
+
+	public override func layout() {
+		super.layout()
+		layer?.frame = bounds
 	}
 
 	public override func mouseMoved(with event: NSEvent) {
@@ -671,9 +774,16 @@ private extension VNCCAFramebufferView {
     }
 
     func updateImage(_ image: CGImage?) {
+        guard !isRenderPending else {
+            return
+        }
+        isRenderPending = true
+        
         DispatchQueue.main.async { [weak self] in
-            guard let self,
-                  let layer else {
+            guard let self else { return }
+            self.isRenderPending = false
+            
+            guard let layer = self.layer else {
                 return
             }
 
@@ -741,7 +851,7 @@ private extension VNCCAFramebufferView {
                 
                 self.setMetalLayerActive(false)
                 
-                if let layer {
+                if let layer = self.layer {
                     self.configureFallbackLayer(layer)
                     self.frameSizeDidChange(self.bounds.size)
                 }
@@ -810,7 +920,7 @@ private extension VNCCAFramebufferView {
                                                                       mipmapped: false)
             
             descriptor.usage = [ .shaderRead ]
-            descriptor.storageMode = .shared
+            descriptor.storageMode = .managed
 
             self.ioSurfaceTexture = metalDevice.makeTexture(descriptor: descriptor,
                                                             iosurface: surface,
@@ -828,6 +938,7 @@ private extension VNCCAFramebufferView {
             updateMetalLayerLayout()
         } else {
             updateFallbackLayerLayout()
+            self.setNeedsDisplay(self.bounds)
         }
     }
     
@@ -869,6 +980,46 @@ private extension VNCCAFramebufferView {
             layer.contentsGravity = .resizeAspect
         }
     }
+
+    func viewRect(x: UInt16, y: UInt16, width: UInt16, height: UInt16) -> CGRect {
+        let scale = scaleRatio
+        let contentRect = contentRect
+        
+        let flippedY = framebufferSize.height - CGFloat(y) - CGFloat(height)
+        
+        let rx = contentRect.origin.x + CGFloat(x) * scale
+        let ry = contentRect.origin.y + flippedY * scale
+        let rw = CGFloat(width) * scale
+        let rh = CGFloat(height) * scale
+        
+        return CGRect(x: rx, y: ry, width: rw, height: rh)
+    }
+    
+    func vncRect(from viewRect: CGRect) -> CGRect {
+        let scale = scaleRatio
+        let contentRect = contentRect
+        
+        let rawX = (viewRect.origin.x - contentRect.origin.x) / scale
+        let rawY = (viewRect.origin.y - contentRect.origin.y) / scale
+        let rawW = viewRect.size.width / scale
+        let rawH = viewRect.size.height / scale
+        
+        let rawFlippedY = framebufferSize.height - rawY - rawH
+        
+        let fbWidth = framebufferSize.width
+        let fbHeight = framebufferSize.height
+        
+        let minX = max(0, min(fbWidth, rawX))
+        let minY = max(0, min(fbHeight, rawFlippedY))
+        
+        let maxX = max(0, min(fbWidth, rawX + rawW))
+        let maxY = max(0, min(fbHeight, rawFlippedY + rawH))
+        
+        let clampedW = max(0, maxX - minX)
+        let clampedH = max(0, maxY - minY)
+        
+        return CGRect(x: minX, y: minY, width: clampedW, height: clampedH)
+    }
 }
 
 extension VNCCAFramebufferView: DisplayLinkDelegate {
@@ -887,8 +1038,6 @@ extension VNCCAFramebufferView: VNCConnectionDelegate {
         width: UInt16,
         height: UInt16
     ) {
-        // NOTE: If we ever take the updatedRegion into consideration, we will likely need to flip the coordinates on macOS
-
         guard !settings.useDisplayLink,
               displayLink == nil else {
             return
@@ -903,7 +1052,12 @@ extension VNCCAFramebufferView: VNCConnectionDelegate {
         didUpdateCursor cursor: VNCCursor
     ) {
         DispatchQueue.main.async { [weak self] in
-            self?.currentCursor = cursor.nsCursor
+            guard let self = self else { return }
+            let nsCursor = cursor.nsCursor
+            self.serverCursor = nsCursor
+            if self.emulationCursor == nil {
+                self.currentCursor = nsCursor
+            }
         }
     }
     
@@ -946,6 +1100,12 @@ extension VNCCAFramebufferView: VNCConnectionDelegate {
         _ connection: VNCConnection,
         didCreateFramebuffer framebuffer: VNCFramebuffer
     ) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.framebuffer = framebuffer
+            self.framebufferSize = framebuffer.size.cgSize
+        }
+
         guard let delegate else {
             return
         }
@@ -961,6 +1121,13 @@ extension VNCCAFramebufferView: VNCConnectionDelegate {
         _ connection: VNCConnection,
         didResizeFramebuffer framebuffer: VNCFramebuffer
     ) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.framebuffer = framebuffer
+            self.framebufferSize = framebuffer.size.cgSize
+            self.frameSizeDidChange(self.bounds.size)
+        }
+
         guard let delegate else {
             return
         }

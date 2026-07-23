@@ -58,10 +58,22 @@ extension VNCConnection {
 		enqueueClientToServerMessage(pointerEvent)
 	}
 
-	func enqueueClientCutTextMessage(_ text: String) {
-		let clientCutTextMessage = VNCProtocol.ClientCutText(text: text)
-
-		enqueueClientToServerMessage(clientCutTextMessage)
+#if canImport(ObjectiveC)
+	@objc(enqueueClientCutTextMessage:)
+#endif
+	public func enqueueClientCutTextMessage(_ text: String) {
+		if state.serverSupportsExtendedClipboard {
+			let notifyMessage = VNCProtocol.ExtendedClientCutText(
+				length: -4,
+				flags: VNCProtocol.ServerCutText.ExtendedServerCutText.Action.notify.rawValue |
+					   (text.isEmpty ? 0 : VNCProtocol.ServerCutText.ExtendedServerCutText.Format.text.rawValue),
+				payload: Data()
+			)
+			enqueueClientToServerMessage(notifyMessage)
+		} else {
+			let clientCutTextMessage = VNCProtocol.ClientCutText(text: text)
+			enqueueClientToServerMessage(clientCutTextMessage)
+		}
 	}
 
 	func enqueueClientToServerMessage(_ message: VNCSendableMessage) {

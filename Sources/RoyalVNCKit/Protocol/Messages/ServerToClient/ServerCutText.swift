@@ -28,8 +28,8 @@ extension VNCProtocol.ServerCutText {
 											 logger: logger)
 
 		if length >= 0 { // Standard Message
-			let text = try await connection.readString(encoding: Self.stringEncoding,
-													   length: .init(length))
+			let data = try await connection.readBuffered(length: .init(length))
+			let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: Self.stringEncoding) ?? ""
 
 			return .init(messageType: Self.messageType,
 						 text: text,
@@ -87,6 +87,9 @@ extension VNCProtocol.ServerCutText {
 	// TODO: WIP
 	struct ExtendedServerCutText {
 		let serverCapabilities: ServerCapabilities?
+		let actions: Action
+		let formats: Format
+		let decompressedText: String?
 
 		struct ServerCapabilities {
 			let format: Format
@@ -143,6 +146,7 @@ extension VNCProtocol.ServerCutText {
 			let isCaps = actions.contains(.caps)
 
 			var serverCapabilities: ServerCapabilities?
+			var decompressedText: String? = nil
 
 			if isCaps {
 				logger.logDebug("ExtendedServerCutText Caps")
@@ -184,40 +188,51 @@ extension VNCProtocol.ServerCutText {
 										   action: serverActionCapabilities)
 
 				try await connection.readPadding(length: bytesToSkip)
-
-				// Caps handling done, send caps with the clients capabilities set as a response
-				// TODO:
-				/* let clientActionCapabilities: Action = [
-					Action.caps,
-					Action.request,
-					Action.peek,
-					Action.notify,
-					Action.provide
-				] */
-
-				// TODO: Send (for reference, extendedClipboardCaps in novnc: https://github.com/novnc/noVNC/blob/9761278df8f663f64f13b18e901a80bda799d893/core/rfb.js#L2997)
-			} else if actions == Action.request {
+			} else if actions.contains(.request) {
 				logger.logDebug("ExtendedServerCutText Request")
-
-				// TODO
-			} else if actions == Action.peek {
+			} else if actions.contains(.peek) {
 				logger.logDebug("ExtendedServerCutText Peek")
-
-				// TODO
-			} else if actions == Action.notify {
+			} else if actions.contains(.notify) {
 				logger.logDebug("ExtendedServerCutText Notify")
-
-				// TODO
-			} else if actions == Action.provide {
+			} else if actions.contains(.provide) {
 				logger.logDebug("ExtendedServerCutText Provide")
 
-				// TODO
+				let compressedLength = length - 4
+				if compressedLength > 0 {
+					let compressedData = try await connection.read(length: .init(compressedLength))
+					let zlibStream = ZlibStream()
+					if let decompressedData = try? zlibStream.decompressedData(compressedData: compressedData) {
+						var offset = 0
+						while offset + 4 <= decompressedData.count {
+							let itemLen = decompressedData.subdata(in: offset..<offset+4).withUnsafeBytes {
+								Int(UInt32(bigEndian: $0.load(as: UInt32.self)))
+							}
+							offset += 4
+
+							if offset + itemLen <= decompressedData.count {
+								if formats.contains(.text) {
+									var textData = decompressedData.subdata(in: offset..<offset+itemLen)
+									if !textData.isEmpty && textData.last == 0 {
+										textData = textData.dropLast()
+									}
+									decompressedText = String(data: textData, encoding: .utf8)
+									break
+								}
+								offset += itemLen
+							} else {
+								break
+							}
+						}
+					}
+				}
 			} else {
-				// TODO:
 				throw VNCError.protocol(.unexpectedExtendedServerCutTextAction(action: actions.rawValue))
 			}
 
-			return .init(serverCapabilities: serverCapabilities)
+			return .init(serverCapabilities: serverCapabilities,
+						 actions: actions,
+						 formats: formats,
+						 decompressedText: decompressedText)
 		}
 	}
 }

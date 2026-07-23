@@ -164,4 +164,61 @@ extension ZlibStream {
 
 		return decompressedData
 	}
+
+	func compressedData(uncompressedData: Data) throws -> Data? {
+		var stream = z_stream()
+		stream.zalloc = nil
+		stream.zfree = nil
+		stream.opaque = nil
+
+		let version = ZLIB_VERSION
+		let versionPtr = (version as NSString).utf8String
+
+		var mutableUncompressedData = uncompressedData
+		let count = uncompressedData.count
+
+		let initStatus = mutableUncompressedData.withUnsafeMutableBytes { uncompressedDataPtr -> Int32 in
+			guard let uncompressedDataBytes = uncompressedDataPtr.baseAddress?.assumingMemoryBound(to: Bytef.self) else {
+				return Z_STREAM_ERROR
+			}
+
+			stream.next_in = uncompressedDataBytes
+			stream.avail_in = .init(count)
+
+			return deflateInit_(&stream, Z_DEFAULT_COMPRESSION, versionPtr, .init(MemoryLayout<z_stream>.size))
+		}
+
+		guard initStatus == Z_OK else {
+			return nil
+		}
+
+		defer {
+			deflateEnd(&stream)
+		}
+
+		var compressedData = Data()
+		let bufferSize = 4096
+		let buffer = UnsafeMutablePointer<Bytef>.allocate(capacity: bufferSize)
+		defer {
+			buffer.deallocate()
+		}
+
+		var deflateStatus = Z_OK
+		while deflateStatus == Z_OK {
+			stream.next_out = buffer
+			stream.avail_out = .init(bufferSize)
+			deflateStatus = deflate(&stream, Z_FINISH)
+
+			let written = bufferSize - Int(stream.avail_out)
+			if written > 0 {
+				compressedData.append(buffer, count: written)
+			}
+		}
+
+		guard deflateStatus == Z_STREAM_END else {
+			return nil
+		}
+
+		return compressedData
+	}
 }

@@ -56,9 +56,7 @@ extension VNCConnection {
 
 		state.areContinuousUpdatesEnabled = true
 	}
-}
 
-private extension VNCConnection {
 	func send() async throws {
 		guard !state.disconnectRequested,
               connection.isReady,

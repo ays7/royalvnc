@@ -23,11 +23,11 @@ private struct VNCKeyCodeMaps {
         CGKeyCodes.control: .control,
         CGKeyCodes.rightControl: .rightControl,
 
-        CGKeyCodes.option: .option,
-        CGKeyCodes.rightOption: .rightOption,
+        CGKeyCodes.option: .option,           // Option/⌥ → XK_Alt_L
+        CGKeyCodes.rightOption: .rightOption,   // Right Option/⌥ → XK_Alt_R
 
-        CGKeyCodes.command: .command,
-        CGKeyCodes.rightCommand: .rightCommand,
+        CGKeyCodes.command: .optionForARD,      // Command/⌘ → XK_Meta_L (Unix Meta)
+        CGKeyCodes.rightCommand: .rightOptionForARD, // Right Command/⌘ → XK_Meta_R
 
         CGKeyCodes.return: .return,
         CGKeyCodes.forwardDelete: .forwardDelete,

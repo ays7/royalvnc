@@ -7,12 +7,14 @@ import Foundation
 extension VNCConnection {
 	func startMonitoringClipboard() {
 		guard settings.isClipboardRedirectionEnabled else { return }
+		guard settings.isClipboardMonitorEnabled else { return }
 
 		clipboardMonitor.startMonitoring()
 	}
 
 	func stopMonitoringClipboard() {
 		guard settings.isClipboardRedirectionEnabled else { return }
+		guard settings.isClipboardMonitorEnabled else { return }
 
 		clipboardMonitor.stopMonitoring()
 	}
@@ -23,7 +25,7 @@ extension VNCConnection: VNCClipboardMonitorDelegate {
 	func clipboardMonitorShouldMonitor(_ clipboardMonitor: VNCClipboardMonitor) -> Bool {
 		let isConnected = connectionState.status == .connected
 
-		return isConnected
+		return isConnected && settings.isClipboardMonitorEnabled
 	}
 
 	func clipboardMonitor(_ clipboardMonitor: VNCClipboardMonitor,

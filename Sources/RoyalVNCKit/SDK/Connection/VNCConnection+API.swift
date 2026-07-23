@@ -4,6 +4,23 @@ import FoundationEssentials
 import Foundation
 #endif
 
+// MARK: - Feature Capabilities
+
+public extension VNCConnection {
+#if canImport(ObjectiveC)
+    @objc
+#endif
+    /// Returns true if the server negotiated RFB protocol version 3.8 or later.
+    /// The SetDesktopSize client-to-server message requires protocol version ≥ 3.8.
+    /// Note: macOS (Apple Remote Desktop/Screen Sharing) VNC servers do not support this message and will drop the connection if it is sent.
+    var serverSupportsSetDesktopSize: Bool {
+        guard !state.isAppleRemoteDesktop else {
+            return false
+        }
+        return state.agreedProtocolVersion?.is3Point8OrHigher ?? false
+    }
+}
+
 // MARK: - Connect/Disconnect
 public extension VNCConnection {
 #if canImport(ObjectiveC)
@@ -142,5 +159,13 @@ public extension VNCConnection {
 #endif
 	func _objc_keyUp(_ key: UInt32) {
 		keyUp(.init(key))
+	}
+
+#if canImport(ObjectiveC)
+	@objc(setDesktopSizeWithWidth:height:)
+#endif
+	public func setDesktopSize(width: UInt16, height: UInt16) {
+		let setDesktopSizeMessage = VNCProtocol.SetDesktopSize(width: width, height: height)
+		clientToServerMessageQueue.enqueue(setDesktopSizeMessage)
 	}
 }

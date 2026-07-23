@@ -284,7 +284,7 @@ public extension VNCFramebuffer {
 extension VNCFramebuffer {
 	func update(region: VNCRegion,
 				data: inout Data) {
-		logger.logDebug("Framebuffer Update Region \(region)")
+		// logger.logDebug("Framebuffer Update Region \(region)")
 
 		guard isValidRegion(region) else {
 			logger.logError("Invalid region: \(region)")
@@ -299,7 +299,7 @@ extension VNCFramebuffer {
 
 	func copy(region sourceRegion: VNCRegion,
 			  to destinationRegion: VNCRegion) {
-		logger.logDebug("Framebuffer Copy Region \(sourceRegion) to \(destinationRegion)")
+		// logger.logDebug("Framebuffer Copy Region \(sourceRegion) to \(destinationRegion)")
 
 		guard isValidRegion(sourceRegion) else {
 			logger.logError("Invalid region: \(sourceRegion)")
@@ -320,7 +320,7 @@ extension VNCFramebuffer {
 
 	func fill(region: VNCRegion,
 			  withPixel pixelData: inout Data) {
-		logger.logDebug("Framebuffer Fill Region \(region)")
+		// logger.logDebug("Framebuffer Fill Region \(region)")
 
 		guard isValidRegion(region) else {
 			logger.logError("Invalid region: \(region)")
@@ -467,9 +467,6 @@ extension VNCFramebuffer {
         }
         
         isBatchingUpdates = false
-        
-        // NOTE: Only for debugging!
-//        logger.logInfo("regionsUpdatedInBatch: \(regionsUpdatedInBatch.count)")
         
         for region in regionsUpdatedInBatch {
             notifyDelegateFramebufferDidUpdate(region: region)
@@ -815,7 +812,7 @@ extension VNCFramebuffer {
     }
 }
 
-private extension VNCFramebuffer {
+extension VNCFramebuffer {
 	func lockSurfaceReadOnly() {
         allocator.lockReadOnly()
 	}

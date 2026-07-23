@@ -103,13 +103,64 @@ private extension VNCConnection {
 		let serverCutText = try await VNCProtocol.ServerCutText.receive(connection: connection,
 																		logger: logger)
 
-		let text = serverCutText.text
-
 		logger.logDebug("Received Clipboard Text from Server")
 
 		guard settings.isClipboardRedirectionEnabled else { return }
 
-		clipboard.text = text
+		if let extended = serverCutText.extended {
+			if extended.serverCapabilities != nil {
+				state.serverSupportsExtendedClipboard = true
+
+				var capsPayload = Data()
+				capsPayload.append(UInt32(0), bigEndian: true)
+
+				let capsMessage = VNCProtocol.ExtendedClientCutText(
+					length: -8,
+					flags: VNCProtocol.ServerCutText.ExtendedServerCutText.Action.caps.rawValue |
+						   VNCProtocol.ServerCutText.ExtendedServerCutText.Action.request.rawValue |
+						   VNCProtocol.ServerCutText.ExtendedServerCutText.Action.notify.rawValue |
+						   VNCProtocol.ServerCutText.ExtendedServerCutText.Action.provide.rawValue |
+						   VNCProtocol.ServerCutText.ExtendedServerCutText.Format.text.rawValue,
+					payload: capsPayload
+				)
+
+				try await sendMessage(capsMessage)
+			} else if extended.actions.contains(.request) {
+				let textToProvide = clipboard.text ?? ""
+				let utf8Data = textToProvide.data(using: .utf8) ?? .init()
+
+				var payload = Data()
+				payload.append(UInt32(utf8Data.count), bigEndian: true)
+				payload.append(utf8Data)
+
+				let zlibStream = ZlibStream()
+				if let compressedPayload = try? zlibStream.compressedData(uncompressedData: payload) {
+					let provideMessage = VNCProtocol.ExtendedClientCutText(
+						length: -.init(4 + compressedPayload.count),
+						flags: VNCProtocol.ServerCutText.ExtendedServerCutText.Action.provide.rawValue |
+							   VNCProtocol.ServerCutText.ExtendedServerCutText.Format.text.rawValue,
+						payload: compressedPayload
+					)
+
+					try await sendMessage(provideMessage)
+				}
+			} else if extended.actions.contains(.notify) {
+				if extended.formats.contains(.text) {
+					let requestMessage = VNCProtocol.ExtendedClientCutText(
+						length: -4,
+						flags: VNCProtocol.ServerCutText.ExtendedServerCutText.Action.request.rawValue |
+							   VNCProtocol.ServerCutText.ExtendedServerCutText.Format.text.rawValue,
+						payload: Data()
+					)
+
+					try await sendMessage(requestMessage)
+				}
+			} else if extended.actions.contains(.provide) {
+				clipboard.text = serverCutText.text
+			}
+		} else {
+			clipboard.text = serverCutText.text
+		}
 	}
 
 	func handleBellMessage() async throws {

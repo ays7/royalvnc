@@ -25,12 +25,11 @@ extension VNCCursor {
 }
 
 @_cdecl("rvnc_cursor_is_empty_get")
-@_spi(RoyalVNCKitC)
-@available(*, unavailable)
-public func rvnc_cursor_is_empty_get(_ cursor: rvnc_cursor_t) -> Bool {
+func rvnc_cursor_is_empty_get(_ cursor: rvnc_cursor_t) -> Bool {
     VNCCursor.fromPointer(cursor)
         .isEmpty
 }
+
 
 @_cdecl("rvnc_cursor_size_width_get")
 @_spi(RoyalVNCKitC)
